@@ -13,7 +13,7 @@ include_directories("${CMAKE_CURRENT_SOURCE_DIR}/support")
 function(bitreverse_executable name source)
     add_executable(${name} ${source})
     target_link_libraries(${name} PRIVATE bitreverse::headers)
-    target_compile_options(${name} PRIVATE -Wall -Wextra -pedantic -O3 -ggdb)
+    target_compile_options(${name} PRIVATE -Wall -Wextra -Wno-volatile -pedantic -O3 -ggdb)
     target_link_options(${name} PRIVATE -static)
 endfunction()
 
