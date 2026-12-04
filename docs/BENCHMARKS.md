@@ -6,6 +6,7 @@ deterministic for a given build.
 
 | Executable | Measures | Arguments |
 |---|---|---|
+| `deferred_trace_benchmark` | MD5 graph sizes and times for recording and materialization, plus forward graph sizes for 256-bit curve multiplication | None |
 | `synthesis_benchmark` | BDD synthesis of small reversible, arithmetic, CRC32 and MD5 (4 to 12 unknown bits) relations: build work, retained sizes, artifact bytes, valid and invalid query time, native forward time (CSV) | None |
 | `selector_benchmark` | Compiled selectors for MD5 with 8, 10, 12 and 16 unknown bits, compared with native MD5 and a sorted lookup table; every domain input is checked after save/load (CSV) | `[8\|10\|12\|16\|20]`: one width; 20 runs with raised budgets |
 | `cegis_benchmark` | CEGIS on 3- to 24-bit circuits of independent Toffoli updates and on random permutations used as controls (CSV) | `[--include-48] [--max-solver-steps=N] [--output=DIR]`; `--include-48` adds a 48-bit case, `--output` saves the artifacts |

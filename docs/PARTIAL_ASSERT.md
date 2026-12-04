@@ -67,6 +67,12 @@ identity. A simplified expression is valid only together with the context's
 requirements: solve it with `context.solve`, or pass `context.requirements()`
 to another solver. A requirement that simplifies to true stays in the context.
 
+Deferred words work at checkpoints too. For a `word_tracker<N>`, call
+`context.partial_assert(value & mask, observed)` and then
+`value = context.simplify(value)`. The checkpoint materializes the expressions
+it needs. The returned word carries the proven bits into subsequent deferred
+operations. Use the same context to solve the accumulated requirements.
+
 `solve` binds every requirement to true, adds the proven values and runs the
 [solver](SOLVER.md). `inputs` must be unknown leaves or constants; listing them
 keeps inputs that simplification removed from the requirements. A model

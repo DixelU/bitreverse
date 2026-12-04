@@ -7,7 +7,7 @@
 #include <initializer_list>
 #include <vector>
 
-#include "multiplication_reversal.h"
+#include "deferred_point.h"
 #include "test_support.h"
 
 // A complete small curve makes exhaustive scalar tests inexpensive. Its
@@ -164,8 +164,10 @@ void point_and_scalar_tests()
 	constexpr std::array<unsigned, 7> ys{0, 5, 5, 8, 5, 8, 8};
 	const uint_arbitrary_t<4> scalar{br::unknown};
 	const auto symbolic_result = ec_multiply(scalar, generator);
-	std::vector<br::bit_tracker> roots{symbolic_result.is_infinity};
-	for (const auto& value : {scalar, symbolic_result.x, symbolic_result.y})
+	const auto trace = br::ec_multiply(br::word_tracker<4>(scalar), generator);
+	const auto lowered = trace.materialize();
+	std::vector<br::bit_tracker> roots{symbolic_result.is_infinity, lowered.is_infinity};
+	for (const auto& value : {scalar, symbolic_result.x, symbolic_result.y, lowered.x, lowered.y})
 		append(roots, value);
 	test::evaluator eval(roots);
 	for (unsigned value = 0; value < 16; ++value)
@@ -179,14 +181,56 @@ void point_and_scalar_tests()
 			"concrete scalar multiplication returned the wrong infinity flag");
 		require(eval.bit(symbolic_result.is_infinity) == (residue == 0),
 			"symbolic scalar multiplication returned the wrong infinity flag");
+		require(eval.bit(lowered.is_infinity) == (residue == 0), "deferred point lost infinity");
 		if (residue != 0)
 		{
 			require(test::to_integer(concrete_result.x) == xs[residue] && test::to_integer(concrete_result.y) == ys[residue],
 				"scalar multiplication interpreted a scalar bit at the wrong weight");
 			require(eval.word(symbolic_result.x) == xs[residue] && eval.word(symbolic_result.y) == ys[residue],
 				"symbolic scalar multiplication disagrees with known multiples");
+			require(eval.word(lowered.x) == xs[residue] && eval.word(lowered.y) == ys[residue],
+				"deferred scalar multiplication disagrees with known multiples");
 		}
 	}
+	const auto is_origin = trace == infinity;
+	const auto origins = br::assert_equality(is_origin, true);
+	require(origins.size() == 3, "scalars 0, 7 and 14 produce the point at infinity");
+
+	// Equality ignores infinity coordinates, while materializing a selected
+	// point still preserves the coordinates of the chosen operand.
+	const br::deferred_point<4> tagged_infinity(ECPoint<4>{.x = 3, .y = 1, .is_infinity = true});
+	const br::word_tracker<1> choose = br::unknown;
+	const auto selected = select_point(choose, tagged_infinity, br::deferred_point<4>(infinity));
+	const auto selected_x = selected.materialize().x;
+	const auto choice = choose.materialize();
+	roots.assign(choice.bits.begin(), choice.bits.end());
+	append(roots, selected_x);
+	test::evaluator select_eval(roots);
+	for (unsigned flag = 0; flag <= 1; ++flag)
+	{
+		select_eval.assign(choice, flag);
+		select_eval.evaluate();
+		require(select_eval.word(selected_x) == (flag ? 3 : 0), "point selection dropped coordinates");
+	}
+	require(test::to_integer(ec_double(tagged_infinity).materialize().x) == 0,
+		"doubling infinity must produce the canonical coordinates");
+}
+
+void deferred_curve_shape()
+{
+	const br::word_tracker<256> scalar = br::unknown;
+	const auto& g = Secp256k1<256>::G;
+	const auto& bit_pool = dixelu::details::counted_control_block_pool<br::details::bitstate>();
+	const auto live_bits = bit_pool.get_statistics().live;
+	const auto zero = br::ec_multiply(br::word_tracker<256>(0), g);
+	const auto single_bit = br::ec_multiply(scalar & 1, g);
+	const auto full = br::ec_multiply(scalar, g);
+	require(bit_pool.get_statistics().live == live_bits, "point recording retained field arithmetic gates");
+	require(zero.node_count() == 1 && constant_bit(zero.materialize().is_infinity),
+		"known zero must skip all point operations");
+	require(single_bit.node_count() < 10, "known leading zero bits should eliminate doublings");
+	require(full.node_count() >= 256 && full.node_count() <= 5 * 256,
+		"full-width forward trace must be linear in the scalar width");
 }
 
 } // namespace
@@ -198,6 +242,7 @@ int main()
 		{"concrete_field", concrete_field_tests},
 		{"symbolic_field", symbolic_field_tests},
 		{"point_and_scalar", point_and_scalar_tests},
+		{"deferred_curve_shape", deferred_curve_shape},
 		{"secp256k1", secp256k1_tests},
 	});
 }

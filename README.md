@@ -7,6 +7,11 @@ as a shared Boolean DAG. Concrete values fold to constants; `unknown` creates
 input bits. An inverse is compiled once for a fixed algorithm, input length and
 set of known bits, saved to a file, and then queried with new outputs.
 
+For a compact forward computation, `word_tracker<N>` records word operations
+and propagates known bits before equality. The same mode can record elliptic
+curve point operations. [Deferred tracking](docs/ARITHMETIC_CIRCUITS.md#deferred-tracking)
+includes an example and the command for comparing graph sizes.
+
 Scope:
 
 - A match (preimage) is any input with the requested output. A target can have

@@ -22,7 +22,7 @@ bitreverse_executable(mrev src/multiplication_reversal.cpp)
 foreach(example inverse_demo partial_assert_crc32 partial_assert_md5)
     bitreverse_executable(${example} examples/${example}.cpp)
 endforeach()
-foreach(benchmark arithmetic_circuit cegis hash_reversal int_tracker multiplication_shape selector synthesis)
+foreach(benchmark arithmetic_circuit cegis deferred_trace hash_reversal int_tracker multiplication_shape selector synthesis)
     bitreverse_executable(${benchmark}_benchmark benchmarks/${benchmark}_benchmark.cpp)
 endforeach()
 
@@ -46,7 +46,7 @@ function(bitreverse_test name)
 endfunction()
 
 foreach(suite affine_inverse arithmetic cegis circuit_metrics hash inverse memory multiplication_reversal
-        partial_assert selector solver_budget solver_search synthesis)
+        partial_assert selector solver_budget solver_search synthesis word_tracker)
     bitreverse_executable(${suite}_tests tests/${suite}_tests.cpp)
     bitreverse_test(${suite}_tests)
 endforeach()

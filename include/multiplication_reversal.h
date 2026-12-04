@@ -206,21 +206,22 @@ ECPoint<Bits> ec_add(const ECPoint<Bits>& P, const ECPoint<Bits>& Q)
 	return select_point(P.is_infinity, Q, select_point(Q.is_infinity, P, result));
 }
 
-// Double-and-add from the least significant scalar bit: `base` is doubled
-// after each bit, so it holds base * 2^k when bit k is consumed.
-template<std::size_t Bits>
-ECPoint<Bits> ec_multiply(const uint_arbitrary_t<Bits>& scalar, ECPoint<Bits> base)
+namespace dixelu::bitreverse::details
 {
-	ECPoint<Bits> result{.is_infinity = true};
 
+// Shared by the eager and deferred point types. After bit k the next base
+// is 2^(k+1) times the original point.
+template<std::size_t Bits, class Point, class BitAt>
+Point ec_double_and_add(Point result, Point base, BitAt bit_at)
+{
 	// bits[0] is the MSB; known leading zeros need no doublings.
 	size_t first_bit = 0;
-	while (first_bit < Bits && scalar.bits[first_bit].is_constant(false))
+	while (first_bit < Bits && bit_at(first_bit).is_constant(false))
 		++first_bit;
 
 	for (size_t i = Bits; i-- > first_bit;)
 	{
-		const auto& bit = scalar.bits[i];
+		const auto& bit = bit_at(i);
 		if (!bit.is_constant(false))
 			result = select_point(bit, ec_add(result, base), result);
 
@@ -228,4 +229,14 @@ ECPoint<Bits> ec_multiply(const uint_arbitrary_t<Bits>& scalar, ECPoint<Bits> ba
 			base = ec_double(base);
 	}
 	return result;
+}
+
+} // namespace dixelu::bitreverse::details
+
+template<std::size_t Bits>
+ECPoint<Bits> ec_multiply(const uint_arbitrary_t<Bits>& scalar, ECPoint<Bits> base)
+{
+	return dixelu::bitreverse::details::ec_double_and_add<Bits>(
+		ECPoint<Bits>{.is_infinity = true}, std::move(base),
+		[&](size_t i) -> const bit_tracker& { return scalar.bits[i]; });
 }

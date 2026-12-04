@@ -100,3 +100,49 @@ depths. `int_tracker::max_depth()` counts unknown leaves as depth 1 and
 constants as 0, so it can be one more than `measure_circuit`'s depth. The
 `arithmetic_circuit_benchmark` executable prints these shapes for the operators
 above at 8, 32, 64 and 256 bits.
+
+## Deferred tracking
+
+Include `word_tracker.h` to run the templated hash functions or your own
+arithmetic on deferred words. Copies share their expression. Each word carries
+two disjoint masks, `known_zero()` and `known_one()`, with bit 0 at the LSB.
+The tracker forwards constants through bitwise operations, shifts, width
+changes, selection and carries in addition and subtraction. Multiplication,
+division and remainder use conservative facts and fold common constant operands.
+Fully known words are stored inline and have zero deferred nodes.
+
+```cpp
+#include "md5.h"
+#include "word_tracker.h"
+
+namespace br = dixelu::bitreverse;
+using byte = br::word_tracker<8>;
+
+const byte x = br::unknown;
+const auto y = (x & 0xf0) + 3;
+const auto low = y & 15;                 // known 3, zero deferred nodes
+const auto models = br::assert_equality(y, 0x23, true);
+
+const std::vector<byte> message{x, 'b', 'c'};
+const auto digest = br::hash::md5(message);
+const auto records = digest.node_count(); // inspects the trace without expanding it
+```
+
+`materialize()` produces an `int_tracker<N>`. It visits reachable operations
+iteratively and caches each expanded result in its node for the lifetime of
+that node. A word constructed from an existing `int_tracker<N>` retains its
+input leaves and known bits. The word overload of `assert_equality` uses the
+existing solver and its callbacks, options and model assignments.
+`assign_assert_result` can apply a model directly to a word input. Equalities
+that depend on the entire trace can still require a full Boolean circuit.
+
+Include `deferred_point.h` and pass a `word_tracker<N>` scalar to
+`ec_multiply(scalar, base)` to record point additions, doublings and selections.
+Known scalar bits select or skip operations during recording. Point equality
+returns a deferred one-bit word. Materialization uses the existing field
+arithmetic and point-at-infinity rules.
+
+Run `deferred_trace_benchmark` to compare eager, deferred and materialized MD5
+graphs and to count forward point records for a 256-bit scalar. The deferred
+counts include reachable input, literal and operation records. Input bits
+already present in the Boolean tracker are separate.

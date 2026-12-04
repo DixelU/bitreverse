@@ -4,6 +4,7 @@
 #include <limits>
 
 #include "bitreverse.h"
+#include "word_tracker.h"
 
 namespace dixelu::bitreverse
 {
@@ -287,6 +288,18 @@ public:
 		partial_assert(int_tracker<N>::are_equal(lhs, rhs));
 	}
 
+	template<std::size_t N>
+	void partial_assert(const word_tracker<N>& lhs, const std::type_identity_t<word_tracker<N>>& rhs)
+	{
+		partial_assert(word_tracker<N>::are_equal(lhs, rhs));
+	}
+
+	template<std::size_t N> requires (N == 1)
+	void partial_assert(const word_tracker<N>& condition)
+	{
+		partial_assert(condition.materialize().bits.front());
+	}
+
 	bit_tracker simplify(const bit_tracker& value) const
 	{
 		auto rebuilt = replacements({value.bit_state});
@@ -315,6 +328,22 @@ public:
 	int_tracker<N> simplify(const int_tracker<N>& value) const
 	{
 		return simplify(std::vector<int_tracker<N>>{value}).front();
+	}
+
+	template<std::size_t N>
+	word_tracker<N> simplify(const word_tracker<N>& value) const
+	{
+		return word_tracker<N>(simplify(value.materialize()));
+	}
+
+	template<std::size_t N>
+	std::vector<word_tracker<N>> simplify(const std::vector<word_tracker<N>>& values) const
+	{
+		std::vector<int_tracker<N>> words;
+		words.reserve(values.size());
+		for (const auto& value : values) words.push_back(value.materialize());
+		words = simplify(words);
+		return {words.begin(), words.end()};
 	}
 
 	const std::vector<bit_tracker>& requirements() const { return requirements_; }
