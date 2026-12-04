@@ -48,7 +48,7 @@ int main()
 	md5_shape(64, 512);
 
 	const br::word_tracker<256> scalar = br::unknown;
-	const auto& base = Secp256k1<256>::G;
+	const auto& base = br::Secp256k1<256>::G;
 	std::cout << "curve_scalar,forward_nodes\n"
 		<< "zero," << br::ec_multiply(br::word_tracker<256>(0), base).node_count() << '\n'
 		<< "one_unknown_bit," << br::ec_multiply(scalar & 1, base).node_count() << '\n'

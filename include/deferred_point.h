@@ -24,7 +24,7 @@ class deferred_point
 		if (yes.value_.root == no.value_.root) return yes;
 		return deferred_point(details::defer([](const int_tracker<1>& condition, const point& a, const point& b)
 		{
-			return ::select_point(condition.bits.front(), a, b);
+			return bitreverse::select_point(condition.bits.front(), a, b);
 		}, bit.expression(), yes.value_, no.value_), yes.known_infinity_ && no.known_infinity_);
 	}
 
@@ -39,14 +39,14 @@ public:
 	{
 		if (a.known_infinity_) return b;
 		if (b.known_infinity_) return a;
-		return deferred_point(details::defer([](const point& p, const point& q) { return ::ec_add(p, q); },
+		return deferred_point(details::defer([](const point& p, const point& q) { return bitreverse::ec_add(p, q); },
 			a.value_, b.value_));
 	}
 
 	friend deferred_point ec_double(const deferred_point& a)
 	{
 		if (a.known_infinity_) return deferred_point(point{.is_infinity = true});
-		return deferred_point(details::defer([](const point& p) { return ::ec_double(p); }, a.value_));
+		return deferred_point(details::defer([](const point& p) { return bitreverse::ec_double(p); }, a.value_));
 	}
 
 	friend deferred_point select_point(const word_tracker<1>& bit, const deferred_point& yes, const deferred_point& no)

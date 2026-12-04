@@ -10,10 +10,12 @@
 #include "deferred_point.h"
 #include "test_support.h"
 
+namespace br = dixelu::bitreverse;
+
 // A complete small curve makes exhaustive scalar tests inexpensive. Its
 // generator has order seven on y^2 = x^3 + 7 over the field of thirteen elements.
 template<>
-struct Secp256k1<4>
+struct br::Secp256k1<4>
 {
 	static inline const uint_arbitrary_t<4> p{13};
 	static inline const ECPoint<4> G{.x = 7, .y = 5, .is_infinity = false};
@@ -22,7 +24,10 @@ struct Secp256k1<4>
 namespace
 {
 
-namespace br = dixelu::bitreverse;
+using br::ECPoint;
+using br::Secp256k1;
+using br::from_hex;
+using br::uint_arbitrary_t;
 using test::require;
 
 bool constant_bit(const br::bit_tracker& bit)
@@ -117,6 +122,29 @@ void symbolic_field_tests()
 			if (a > 0 && a < 13 && b == 0)
 				require((a * eval.word(inverse)) % 13 == 1, "symbolic inverse disagrees with integer arithmetic");
 		}
+}
+
+void runtime_modulus_inverse()
+{
+	using word = uint_arbitrary_t<4>;
+	const word input{br::unknown}, modulus{br::unknown};
+	const auto inverse = mod_inverse(input, modulus);
+	std::vector<br::bit_tracker> roots;
+	for (const auto& value : {input, modulus, inverse}) append(roots, value);
+	test::evaluator eval(roots);
+	for (unsigned prime : {3u, 5u, 7u, 11u, 13u})
+	{
+		for (unsigned value = 0; value < 16; ++value)
+		{
+			eval.reset();
+			eval.assign(input, value);
+			eval.assign(modulus, prime);
+			eval.evaluate();
+			const auto result = eval.word(inverse);
+			require(result < prime && (value % prime ? value * result % prime == 1 : result == 0),
+				"inversion used the wrong modulus or lost the high product bits");
+		}
+	}
 }
 
 void secp256k1_tests()
@@ -241,6 +269,7 @@ int main()
 		{"width_conversion", width_conversion_tests},
 		{"concrete_field", concrete_field_tests},
 		{"symbolic_field", symbolic_field_tests},
+		{"runtime_modulus_inverse", runtime_modulus_inverse},
 		{"point_and_scalar", point_and_scalar_tests},
 		{"deferred_curve_shape", deferred_curve_shape},
 		{"secp256k1", secp256k1_tests},

@@ -479,6 +479,8 @@ struct divisor_profile
 	{
 		return classification != divisor_kind::symbolic;
 	}
+
+	[[nodiscard]] constexpr int_tracker<N> modulo(const int_tracker<N>& dividend) const;
 };
 
 } // namespace details
@@ -936,9 +938,7 @@ struct int_tracker
 
 	constexpr self_type modulo(const self_type& divisor) const
 	{
-		self_type remainder;
-		divide_profile(details::divisor_profile<N>(divisor.bits), nullptr, &remainder);
-		return remainder;
+		return details::divisor_profile<N>(divisor.bits).modulo(*this);
 	}
 
 	constexpr self_type divmod(const self_type& divisor, self_type& remainder) const
@@ -957,9 +957,7 @@ struct int_tracker
 
 	constexpr self_type modulo(const prepared_divisor<N>& divisor) const
 	{
-		self_type remainder;
-		divide_profile(divisor.profile_, nullptr, &remainder);
-		return remainder;
+		return divisor.profile_.modulo(*this);
 	}
 
 	constexpr self_type divmod(
@@ -1055,6 +1053,14 @@ template<size_t N>
 }
 
 template<size_t N>
+constexpr int_tracker<N> details::divisor_profile<N>::modulo(const int_tracker<N>& dividend) const
+{
+	int_tracker<N> remainder;
+	dividend.divide_profile(*this, nullptr, &remainder);
+	return remainder;
+}
+
+template<size_t N>
 constexpr prepared_divisor<N>::prepared_divisor(const int_tracker<N>& divisor) :
 	profile_(divisor.bits)
 {
@@ -1073,7 +1079,7 @@ template<size_t N>
 constexpr int_tracker<N> prepared_divisor<N>::modulo(
 	const int_tracker<N>& dividend) const
 {
-	return dividend.modulo(*this);
+	return profile_.modulo(dividend);
 }
 
 template<size_t N>

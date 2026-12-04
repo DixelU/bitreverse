@@ -76,6 +76,11 @@ The prepared divisor also has `divide`, `modulo` and `divmod` members. It
 accepts an `int_tracker<N>` or an integer, and throws `std::invalid_argument`
 for a divisor with unknown bits. Each division still builds its own circuit.
 
+The curve prepares its fixed prime once at the double-width product size.
+Point additions and doublings share that profile, including the squarings and
+multiplications inside a field inversion. A standalone `mod_inverse(a, m)`
+profiles the supplied modulus once per call.
+
 ## Shifts and other operations
 
 - Shifting by a `size_t` is logical; an amount of N or more gives zero.

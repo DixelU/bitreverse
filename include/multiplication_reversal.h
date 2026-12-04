@@ -66,15 +66,36 @@ struct Secp256k1
 	};
 };
 
-// Widen BEFORE multiplication; widening its result cannot recover lost bits.
-// Narrow only after reduction, when the result is guaranteed to fit in Bits.
+namespace details
+{
+
+template<std::size_t Bits>
+const prepared_divisor<2 * Bits>& curve_divisor()
+{
+	using wide = uint_arbitrary_t<2 * Bits>;
+	static const auto divisor = prepare_divisor(wide{Secp256k1<Bits>::p});
+	return divisor;
+}
+
+// Widen before multiplying so the full product reaches the reduction.
+template<std::size_t Bits, class Divisor>
+uint_arbitrary_t<Bits> field_product(
+	const uint_arbitrary_t<Bits>& a, const uint_arbitrary_t<Bits>& b,
+	const Divisor& divisor)
+{
+	using wide = uint_arbitrary_t<2 * Bits>;
+	return uint_arbitrary_t<Bits>{divisor.modulo(wide{a} * wide{b})};
+}
+
+} // namespace details
+
 template<std::size_t Bits>
 uint_arbitrary_t<Bits> mod_multiply(
 	const uint_arbitrary_t<Bits>& a, const uint_arbitrary_t<Bits>& b,
 	const uint_arbitrary_t<Bits>& m)
 {
 	using wide = uint_arbitrary_t<2 * Bits>;
-	return uint_arbitrary_t<Bits>{(wide{a} * wide{b}) % wide{m}};
+	return details::field_product(a, b, details::divisor_profile<2 * Bits>(wide{m}.bits));
 }
 
 // Addition and subtraction require canonical inputs (0 <= a,b < m).
@@ -118,30 +139,46 @@ ECPoint<Bits> select_point(
 	};
 }
 
-// Fermat inversion, a^(m-2) mod m, requires prime m > 2 and a nonzero residue.
-// At zero this circuit returns zero; point operations discard it for
-// exceptional cases.
-template<std::size_t Bits>
-uint_arbitrary_t<Bits> mod_inverse(const uint_arbitrary_t<Bits>& a, const uint_arbitrary_t<Bits>& m)
+namespace details
+{
+
+// Point addition and doubling produce canonical denominators. The public
+// mod_inverse entry point also accepts unreduced inputs and reduces them once.
+template<std::size_t Bits, class Divisor>
+uint_arbitrary_t<Bits> field_inverse(const uint_arbitrary_t<Bits>& base, const uint_arbitrary_t<Bits>& m,
+	const Divisor& divisor)
 {
 	uint_arbitrary_t<Bits> res(1);
-	uint_arbitrary_t<Bits> base = a % m;
-	uint_arbitrary_t<Bits> exp = m - uint_arbitrary_t<Bits>(2);
+	const auto exp = m - uint_arbitrary_t<Bits>(2);
 
-	for (size_t i = 0; i < Bits; ++i)
+	for (volatile size_t i = 0; i < Bits; ++i)
 	{
-		res = mod_multiply(res, res, m);
+		res = field_product(res, res, divisor);
 
 		// Square-then-multiply consumes the exponent MSB first; bits[0]
 		// is the MSB. Skip unused products when the exponent bit is known.
 		if (exp.bits[i].is_constant(false))
 			continue;
 
-		auto multiplied = mod_multiply(res, base, m);
+		auto multiplied = field_product(res, base, divisor);
 		res = if_then_else(exp.bits[i], multiplied, res);
 	}
 
 	return res;
+}
+
+} // namespace details
+
+// Fermat inversion, a^(m-2) mod m, requires prime m > 2 and a nonzero residue.
+// At zero this circuit returns zero; point operations discard it for
+// exceptional cases.
+template<std::size_t Bits>
+uint_arbitrary_t<Bits> mod_inverse(const uint_arbitrary_t<Bits>& a, const uint_arbitrary_t<Bits>& m)
+{
+	using wide = uint_arbitrary_t<2 * Bits>;
+	const details::divisor_profile<2 * Bits> divisor(wide{m}.bits);
+	const uint_arbitrary_t<Bits> base{divisor.modulo(wide{a})};
+	return details::field_inverse(base, m, divisor);
 }
 
 template<std::size_t Bits>
@@ -154,17 +191,18 @@ ECPoint<Bits> ec_double(const ECPoint<Bits>& P)
 		return ECPoint<Bits>{.is_infinity = true};
 
 	const auto& p = Secp256k1<Bits>::p;
+	const auto& divisor = details::curve_divisor<Bits>();
 
 	// lambda = (3 * x^2) * inverse(2 * y) mod p
-	const auto square = mod_multiply(P.x, P.x, p);
+	const auto square = details::field_product(P.x, P.x, divisor);
 	const auto num = mod_add(mod_add(square, square, p), square, p);
 	const auto den = mod_add(P.y, P.y, p);
-	const auto lambda = mod_multiply(num, mod_inverse(den, p), p);
+	const auto lambda = details::field_product(num, details::field_inverse(den, p, divisor), divisor);
 
 	// x3 = (lambda^2 - 2 * x) mod p
-	const auto x3 = mod_subtract(mod_multiply(lambda, lambda, p), mod_add(P.x, P.x, p), p);
+	const auto x3 = mod_subtract(details::field_product(lambda, lambda, divisor), mod_add(P.x, P.x, p), p);
 	// y3 = (lambda * (x - x3) - y) mod p
-	const auto y3 = mod_subtract(mod_multiply(lambda, mod_subtract(P.x, x3, p), p), P.y, p);
+	const auto y3 = mod_subtract(details::field_product(lambda, mod_subtract(P.x, x3, p), divisor), P.y, p);
 
 	return ECPoint<Bits>{.x = x3, .y = y3, .is_infinity = res_is_inf};
 }
@@ -186,12 +224,13 @@ ECPoint<Bits> ec_add(const ECPoint<Bits>& P, const ECPoint<Bits>& Q)
 	ECPoint<Bits> result{.is_infinity = true};
 	if (!x_equal.is_constant(true))
 	{
+		const auto& divisor = details::curve_divisor<Bits>();
 		// lambda = (y2 - y1) * inverse(x2 - x1) mod p
 		const auto num = mod_subtract(Q.y, P.y, p);
 		const auto den = mod_subtract(Q.x, P.x, p);
-		const auto lambda = mod_multiply(num, mod_inverse(den, p), p);
-		const auto x3 = mod_subtract(mod_subtract(mod_multiply(lambda, lambda, p), P.x, p), Q.x, p);
-		const auto y3 = mod_subtract(mod_multiply(lambda, mod_subtract(P.x, x3, p), p), P.y, p);
+		const auto lambda = details::field_product(num, details::field_inverse(den, p, divisor), divisor);
+		const auto x3 = mod_subtract(mod_subtract(details::field_product(lambda, lambda, divisor), P.x, p), Q.x, p);
+		const auto y3 = mod_subtract(details::field_product(lambda, mod_subtract(P.x, x3, p), divisor), P.y, p);
 		result = ECPoint<Bits>{.x = x3, .y = y3, .is_infinity = false};
 	}
 
@@ -207,7 +246,7 @@ ECPoint<Bits> ec_add(const ECPoint<Bits>& P, const ECPoint<Bits>& Q)
 	return select_point(P.is_infinity, Q, select_point(Q.is_infinity, P, result));
 }
 
-namespace dixelu::bitreverse::details
+namespace details
 {
 
 // Shared by the eager and deferred point types. After bit k the next base
@@ -220,7 +259,7 @@ Point ec_double_and_add(Point result, Point base, BitAt bit_at)
 	while (first_bit < Bits && bit_at(first_bit).is_constant(false))
 		++first_bit;
 
-	for (size_t i = Bits; i-- > first_bit;)
+	for (volatile size_t i = Bits; i-- > first_bit;)
 	{
 		const auto& bit = bit_at(i);
 		if (!bit.is_constant(false))
@@ -229,15 +268,16 @@ Point ec_double_and_add(Point result, Point base, BitAt bit_at)
 		if (i > first_bit)
 			base = ec_double(base);
 	}
+
 	return result;
 }
 
-} // namespace dixelu::bitreverse::details
+} // namespace details
 
 template<std::size_t Bits>
 ECPoint<Bits> ec_multiply(const uint_arbitrary_t<Bits>& scalar, ECPoint<Bits> base)
 {
-	return dixelu::bitreverse::details::ec_double_and_add<Bits>(
+	return details::ec_double_and_add<Bits>(
 		ECPoint<Bits>{.is_infinity = true}, std::move(base),
 		[&](size_t i) -> const bit_tracker& { return scalar.bits[i]; });
 }
