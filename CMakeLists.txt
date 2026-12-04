@@ -4,7 +4,7 @@ project(bitreverse LANGUAGES CXX)
 add_library(bitreverse_headers INTERFACE)
 add_library(bitreverse::headers ALIAS bitreverse_headers)
 target_include_directories(bitreverse_headers INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
-target_compile_features(bitreverse_headers INTERFACE cxx_std_23)
+target_compile_features(bitreverse_headers INTERFACE cxx_std_26)
 
 # Helpers shared by the tests, examples and benchmarks; not part of the library.
 include_directories("${CMAKE_CURRENT_SOURCE_DIR}/support")
