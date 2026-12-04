@@ -5,11 +5,12 @@
 
 #include "bitreverse.h"
 
-using namespace dixelu::bitreverse;
+namespace dixelu::bitreverse
+{
 
 // Fixed-width unsigned symbolic integer: arithmetic wraps modulo 2^Bits.
 template<std::size_t Bits>
-using uint_arbitrary_t = dixelu::bitreverse::int_tracker<Bits>;
+using uint_arbitrary_t = int_tracker<Bits>;
 
 // Most significant digit first. Any non-hex character counts as a zero digit.
 template<std::size_t Bits>
@@ -239,4 +240,6 @@ ECPoint<Bits> ec_multiply(const uint_arbitrary_t<Bits>& scalar, ECPoint<Bits> ba
 	return dixelu::bitreverse::details::ec_double_and_add<Bits>(
 		ECPoint<Bits>{.is_infinity = true}, std::move(base),
 		[&](size_t i) -> const bit_tracker& { return scalar.bits[i]; });
+}
+
 }
